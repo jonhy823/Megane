@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d0f12">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Mégane</title>
+<style>
+/* App móvil del Mégane II: gemelo 3D + mando por Bluetooth (BLE) con el ESP32.
+   Funciona sin internet: three.js va en la carpeta. Protocolo descrito en README.md */
+:root{color-scheme:dark;--bg:#0d0f12;--card:#16191e;--ink:#eef1f4;--mute:#98a1ac;--line:#262b32;--soft:#1e2228;--amb:#f2a100;--ok:#3cc77f;--bad:#ff6b6f;
+ --st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+.big,h2{font-family:-apple-system,"SF Pro Display",system-ui,sans-serif;font-weight:700;letter-spacing:-.01em;margin:0}
+h2{font-size:24px;margin:6px 0 4px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px}
+.chip{font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap;background:var(--soft)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.mid{color:var(--mute)}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.pri{background:var(--amb);border-color:var(--amb);color:#111}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* cabecera */
+header{position:sticky;top:0;z-index:4;padding:calc(var(--st) + 10px) 16px 10px;background:rgba(13,15,18,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+header .t{flex:1}
+header .big{font-size:22px}
+.conn{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--mute)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}.dot.on{background:var(--ok)}.dot.demo{background:var(--amb)}
+
+main{padding:12px 16px calc(var(--sb) + 92px)}
+.tab{display:none}.tab.on{display:block}
+
+/* coche */
+.twin{position:relative;height:min(52vh,440px);overflow:hidden;background:radial-gradient(120% 90% at 50% 35%,#1c2027,#0f1115)}
+.twin canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y}
+.tbar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;justify-content:space-between;gap:6px}
+.tbar .btn{min-height:40px;padding:0 12px;font-size:14px;background:rgba(22,25,30,.85)}
+.tbar .btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#twinmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+.lockrow{display:flex;justify-content:space-between;align-items:center;margin:14px 2px 10px}
+.lockrow .big{font-size:34px}
+.summ{color:var(--mute);font-size:14px;margin:2px 0 0}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.act{min-height:76px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:600;padding:8px 4px;text-align:center}
+.act svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.act.on{background:var(--ink);color:var(--bg)}
+.act:disabled{opacity:.35}
+.act:active{transform:scale(.97)}
+.grp{padding:6px 14px 10px;margin-bottom:10px}
+.grp h3{font-size:13px;color:var(--mute);margin:8px 0 2px;font-weight:600}
+.row{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:42px;border:0;background:none;padding:0;text-align:left;font-size:15px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+
+/* datos */
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px}
+.tile{padding:14px}
+.tile .k{font-size:13px;color:var(--mute)}
+.tile .v{font-size:30px;font-weight:700;white-space:nowrap}
+.tile .v small{font-size:15px;color:var(--mute);font-weight:500;margin-left:3px}
+.tile.w{grid-column:span 2}
+.meter{height:8px;border-radius:9px;background:var(--soft);margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;background:var(--amb);transition:width .6s}
+
+/* automatismos y ajustes */
+.auto{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;padding:14px;margin-bottom:8px}
+.auto p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.tg{flex:none;width:52px;height:31px;border-radius:99px;border:0;background:var(--line);position:relative}
+.tg::after{content:"";position:absolute;top:3px;left:3px;width:25px;height:25px;border-radius:50%;background:#fff;transition:transform .2s}
+.tg[aria-checked=true]{background:var(--ok)}.tg[aria-checked=true]::after{transform:translateX(21px)}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.kv:last-child{border:0}.kv span:last-child{color:var(--mute);text-align:right}
+.log{list-style:none;margin:0;padding:0}.log li{font-size:14px;padding:7px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+.log time{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:13px;color:var(--mute)}
+.sw{width:40px;height:40px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line);padding:0}.sw[aria-pressed=true]{box-shadow:0 0 0 3px var(--amb)}
+
+/* barra inferior */
+nav{position:fixed;left:0;right:0;bottom:0;z-index:4;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 6px calc(var(--sb) + 6px);background:rgba(13,15,18,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line)}
+nav button{border:0;background:none;min-height:50px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--mute)}
+nav button[aria-selected=true]{color:var(--amb)}
+nav svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#toast{position:fixed;left:50%;bottom:calc(var(--sb) + 84px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:88vw;z-index:6;text-align:center}
+@media(min-width:700px){main{max-width:640px;margin:0 auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="t"><div class="big">Mégane II Sedán</div><div class="conn"><span class="dot demo" id="cdot"></span><span id="ctxt">Demostración</span></div></div>
+  <button class="btn pri" id="cbtn">Conectar</button>
+</header>
+
+<main>
+<!-- COCHE -->
+<section class="tab on" id="t-car">
+  <div class="card twin" id="twin"><div id="twinmsg">Cargando el gemelo…</div>
+    <div class="tbar"><button class="btn" id="xray" aria-pressed="false">Interior</button><button class="btn" id="vreset">Centrar</button></div>
+  </div>
+  <div class="lockrow"><div><div class="big" id="lockTxt">Cerrado</div><p class="summ" id="summ"></p></div></div>
+  <div class="acts" id="acts"></div>
+  <div class="card grp">
+    <h3>Puertas</h3><div id="gDoors"></div>
+    <h3>Capó y maletero</h3><div id="gHood"></div>
+    <h3>Ventanillas</h3><div id="gWin"></div>
+    <h3>Cinturones</h3><div id="gBelt"></div>
+  </div>
+  <p class="note" id="carNote">Modo demostración: toca una pieza o una fila para simular su sensor.</p>
+</section>
+
+<!-- DATOS -->
+<section class="tab" id="t-data">
+  <h2>Datos del motor</h2><p class="sub" id="dataSub">Valores simulados hasta que conectes el módulo.</p>
+  <div class="tiles" id="tiles"></div>
+  <h2>Viajes</h2><p class="sub">Se guardan en este móvil cuando hay conexión y el motor arranca y para.</p>
+  <div class="card grp"><div id="trips"></div></div>
+</section>
+
+<!-- AUTOMATISMOS -->
+<section class="tab" id="t-auto">
+  <h2>Automatismos</h2><p class="sub">Viven en el ESP32, así que funcionan aunque cierres la app. Al cambiarlos se envían al módulo.</p>
+  <div id="autos"></div>
+  <p class="note">«Abrir al acercarme» usa la conexión Bluetooth del móvil: con Bluefy solo se conecta con la app abierta. Una app nativa podría hacerlo en segundo plano.</p>
+</section>
+
+<!-- CONEXIÓN -->
+<section class="tab" id="t-conn">
+  <h2>Módulo</h2><p class="sub">ESP32 bajo el salpicadero, conectado al CAN por el OBD y a los relés.</p>
+  <div class="card grp" id="kv"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px">
+    <button class="btn" id="demoBtn">Modo demostración</button>
+    <button class="btn" id="discBtn">Desconectar</button>
+  </div>
+  <h2>Modelo 3D</h2>
+  <p class="sub" id="mstat">Modelo básico dibujado por código.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px">
+    <label class="btn" style="display:inline-flex;align-items:center;cursor:pointer">Elegir archivo .glb<input type="file" id="glbIn" hidden></label>
+    <button class="btn" id="glbDel">Volver al básico</button>
+  </div>
+  <h2>Color del gemelo</h2>
+  <div id="swatches" style="display:flex;gap:10px;margin:6px 0 18px"></div>
+  <h2>Actividad</h2>
+  <div class="card grp"><ul class="log" id="log"></ul></div>
+  <p class="note">La primera vez, iOS te pedirá el código de emparejamiento que pusiste en el firmware (PASSKEY). Sin él, el módulo no acepta órdenes.</p>
+</section>
+</main>
+
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-t="car"><svg viewBox="0 0 24 24"><path d="M3 13l2-5a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l2 5v4H3z"/><circle cx="7.5" cy="17" r="1.6"/><circle cx="16.5" cy="17" r="1.6"/></svg>Coche</button>
+  <button role="tab" aria-selected="false" data-t="data"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 16V10M12 16V6M17 16v-4"/></svg>Datos</button>
+  <button role="tab" aria-selected="false" data-t="auto"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Automático</button>
+  <button role="tab" aria-selected="false" data-t="conn"><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>Módulo</button>
+</nav>
+<div id="toast" role="status"></div>
+
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="RoomEnvironment.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=0)=>n.toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d});
+const store={get(k,d){try{const v=localStorage.getItem('megane-'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('megane-'+k,JSON.stringify(v))}catch(e){}}};
+
+/* ======= estado ======= */
+const S={locked:true,lights:false,hazard:false,engine:false,awake:false,doors:{fl:0,fr:0,rl:0,rr:0},bonnet:0,boot:0,win:{fl:0,fr:1,rl:0,rr:0},
+  belts:{d:'on',p:'off',rl:'empty',rc:'empty',rr:'empty'},caps:0x3f,locate:0,xray:false};
+const T={rpm:0,speed:0,cool:14,bat:12.6,fuel:46,odo:187430,cons:5.6,tank:60};
+const DN={fl:'Delantera izquierda',fr:'Delantera derecha',rl:'Trasera izquierda',rr:'Trasera derecha'};
+const BN={d:'Conductor',p:'Acompañante',rl:'Trasera izquierda',rc:'Trasera centro',rr:'Trasera derecha'};
+const BKEYS=['d','p','rl','rc','rr'],DKEYS=['fl','fr','rl','rr'],BSTATE=['empty','off','on','empty'];
+const CAP={lock:1,windows:2,hazard:4,horn:8,lights:16,locate:32,body:64};
+let mode='demo'; // demo | ble
+
+/* ======= registro ======= */
+const LOG=store.get('log',[]);
+const hhmm=()=>new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function log(m){LOG.unshift({t:hhmm(),m});LOG.length=Math.min(LOG.length,30);store.set('log',LOG);renderLog()}
+function renderLog(){$('#log').innerHTML=LOG.length?LOG.map(l=>`<li><time>${l.t}</time><span>${esc(l.m)}</span></li>`).join(''):'<li><span class="mid">Sin actividad todavía</span></li>'}
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,2400)}
+
+/* ======= render ======= */
+function openBody(){const o=[];DKEYS.forEach(k=>S.doors[k]&&o.push('la puerta '+DN[k].toLowerCase()));if(S.bonnet)o.push('el capó');if(S.boot)o.push('el maletero');return o}
+const row=(id,n,txt,c)=>`<button class="row" data-t="${id}"><span>${n}</span><span class="chip ${c}">${txt}</span></button>`;
+function renderStatus(){
+  $('#lockTxt').textContent=S.locked?'Cerrado':'Abierto';
+  const open=openBody().length+DKEYS.filter(k=>S.win[k]).length,bo=BKEYS.filter(k=>S.belts[k]==='off').length;
+  $('#summ').textContent=(open?`${open} ${open>1?'cosas abiertas':'cosa abierta'}`:'Todo cerrado')+(bo?` · ${bo} sin cinturón`:'')+(S.engine?' · motor en marcha':'');
+  const est=mode==='ble'?' (estimada)':'';
+  $('#gDoors').innerHTML=DKEYS.map(k=>row('door:'+k,DN[k],S.doors[k]?'Abierta':'Cerrada',S.doors[k]?'bad':'ok')).join('');
+  $('#gHood').innerHTML=row('bonnet','Capó',S.bonnet?'Abierto':'Cerrado',S.bonnet?'bad':'ok')+row('boot','Maletero',S.boot?'Abierto':'Cerrado',S.boot?'bad':'ok');
+  $('#gWin').innerHTML=DKEYS.map(k=>row('win:'+k,DN[k]+est,S.win[k]?'Bajada':'Subida',S.win[k]?'bad':'ok')).join('');
+  $('#gBelt').innerHTML=BKEYS.map(k=>{const b=S.belts[k];return row('belt:'+k,BN[k],b==='on'?'Abrochado':b==='off'?'Sin abrochar':(mode==='ble'?'Sin dato':'Vacío'),b==='on'?'ok':b==='off'?'bad':'mid')}).join('');
+  renderActs()}
+const IC={lock:'<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',unlock:'<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2"/>',
+  windows:'<path d="M4 18h16M6 14l3-7h9v7"/><path d="M12 13V8M10 10l2-2 2 2"/>',hazard:'<path d="M12 4l9 16H3z"/><path d="M12 9l4.5 8h-9z"/>',
+  lights:'<path d="M14 6a6 6 0 0 1 0 12z"/><path d="M3 8h6M3 12h6M3 16h6"/>',horn:'<path d="M4 10h4l6-4v12l-6-4H4z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
+  locate:'<path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>'};
+function renderActs(){const A=[[S.locked?'unlock':'lock',S.locked?'Abrir':'Cerrar','lock'],['windows','Subir ventanillas','windows'],['hazard','Warning','hazard'],['lights','Luces','lights'],['horn','Claxon','horn'],['locate','Localizar','locate']];
+  $('#acts').innerHTML=A.map(([a,n,cap])=>{const on=(a==='hazard'&&S.hazard)||(a==='lights'&&S.lights);const dis=!(S.caps&CAP[cap]);
+    return `<button class="act${on?' on':''}" data-a="${a}"${dis?' disabled title="No instalado en el módulo"':''}><svg viewBox="0 0 24 24">${IC[a]}</svg>${n}</button>`}).join('')}
+function renderTiles(){const L=T.fuel<=100?T.fuel/100*T.tank:null;const km=L!=null&&T.cons?L/T.cons*100:null;const na='<small>—</small>';
+  const t=[['Combustible',L!=null?`${fmt(L)}<small>L</small>`:na,L!=null?`<div class="meter"><i style="width:${T.fuel}%"></i></div>`:'','w'],
+   ['Autonomía',km!=null?`${fmt(km)}<small>km</small>`:na],['Consumo',T.cons?`${fmt(T.cons,1)}<small>l/100</small>`:na],
+   ['Régimen',`${fmt(T.rpm)}<small>rpm</small>`],['Velocidad',`${fmt(T.speed)}<small>km/h</small>`],
+   ['Refrigerante',`${fmt(T.cool)}<small>°C</small>`],['Batería',`${fmt(T.bat,1)}<small>V</small>`],['Kilómetros',T.odo?`${fmt(T.odo)}<small>km</small>`:na,'','w']];
+  $('#tiles').innerHTML=t.map(([k,v,x='',c=''])=>`<div class="card tile ${c}"><div class="k">${k}</div><div class="v">${v}</div>${x}</div>`).join('')}
+const TRIPS=store.get('trips',[]);
+function renderTrips(){$('#trips').innerHTML=TRIPS.length?TRIPS.slice(0,15).map(t=>`<div class="kv"><span>${esc(t.d)} · ${fmt(t.km,1)} km</span><span>${esc(t.min)} min${t.c?' · '+fmt(t.c,1)+' l/100':''}</span></div>`).join(''):'<div class="kv"><span class="mid">Aún no hay viajes guardados</span></div>'}
+
+/* ======= automatismos ======= */
+const AUTOS=[{id:0,n:'Abrir al acercarme',d:'Abre cuando tu móvil se conecta al módulo.'},{id:1,n:'Cerrar al alejarme',d:'Cierra al perder la conexión si todo está cerrado.'},
+  {id:2,n:'Aviso de cinturón',d:'Pita dos veces si arrancas con alguien sin cinturón.'},{id:3,n:'Dormir si la batería baja',d:'Por debajo de 12,0 V el módulo se duerme hasta que el coche despierte.'}];
+const AON=store.get('autos',{0:true,1:true,2:true,3:true});
+function renderAutos(){$('#autos').innerHTML=AUTOS.map(a=>`<div class="card auto"><div><b>${a.n}</b><p>${a.d}</p></div><button class="tg" role="switch" aria-label="${a.n}" aria-checked="${!!AON[a.id]}" data-id="${a.id}"></button></div>`).join('')}
+$('#autos').addEventListener('click',async e=>{const b=e.target.closest('.tg');if(!b)return;const id=+b.dataset.id;AON[id]=!AON[id];store.set('autos',AON);renderAutos();
+  if(mode==='ble')await send([0x10,id,AON[id]?1:0]).catch(()=>{})});
+
+/* ======= Bluetooth ======= */
+const U=n=>`a3c8000${n}-5f2e-4c1a-9b7e-6d0c2e1f0001`;
+const SVC=U(1),CH_STATE=U(2),CH_TEL=U(3),CH_CMD=U(4);
+const OP={lock:1,unlock:2,windows:3,hazard:4,lights:5,horn:6,locate:7};
+const B={dev:null,cmd:null,last:0,manual:false};
+function parseState(dv){const b0=dv.getUint8(0),b1=dv.getUint8(1),b2=dv.getUint8(2),bl=dv.getUint16(3,true);
+  S.locked=!!(b0&1);S.lights=!!(b0&2);S.hazard=!!(b0&4);const eng=!!(b0&8);S.awake=!!(b0&16);
+  DKEYS.forEach((k,i)=>{S.doors[k]=(b1>>i)&1;S.win[k]=(b2>>i)&1});S.bonnet=(b1>>4)&1;S.boot=(b1>>5)&1;
+  BKEYS.forEach((k,i)=>S.belts[k]=BSTATE[(bl>>(i*2))&3]);if(dv.byteLength>5)S.caps=dv.getUint8(5);
+  trip(eng);S.engine=eng;B.last=Date.now();renderStatus();renderKV()}
+function parseTel(dv){T.rpm=dv.getUint16(0,true);T.speed=dv.getUint8(2);T.cool=dv.getInt8(3);T.bat=dv.getUint16(4,true)/1000;
+  const f=dv.getUint8(6);T.fuel=f===255?999:f;const o=dv.getUint32(7,true);if(o)T.odo=o;const c=dv.getUint16(11,true);T.cons=c?c/10:0;
+  if(cur){cur.km+=T.speed/3600*((Date.now()-cur.lt)/1000);cur.lt=Date.now()}B.last=Date.now();renderTiles()}
+let cur=null;
+function trip(eng){if(eng&&!S.engine){cur={t0:Date.now(),lt:Date.now(),km:0,f0:T.fuel};log('Motor en marcha')}
+  if(!eng&&S.engine&&cur){const min=Math.round((Date.now()-cur.t0)/60000);const used=cur.f0<=100&&T.fuel<=100?(cur.f0-T.fuel)/100*T.tank:0;
+    if(cur.km>.3){TRIPS.unshift({d:new Date().toLocaleDateString('es-ES',{day:'numeric',month:'short'}),km:cur.km,min,c:used>0?used/cur.km*100:0});TRIPS.length=Math.min(TRIPS.length,60);store.set('trips',TRIPS);renderTrips()}
+    log('Motor parado');cur=null}}
+async function connect(){
+  if(!navigator.bluetooth){toast('Este navegador no tiene Bluetooth web. En iPhone, abre la app en Bluefy.');return}
+  try{
+    if(!B.dev){B.dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}],optionalServices:[SVC]});
+      B.dev.addEventListener('gattserverdisconnected',onDisc)}
+    setConn('Conectando…','demo');
+    const gatt=await B.dev.gatt.connect(),svc=await gatt.getPrimaryService(SVC);
+    const st=await svc.getCharacteristic(CH_STATE),te=await svc.getCharacteristic(CH_TEL);B.cmd=await svc.getCharacteristic(CH_CMD);
+    st.addEventListener('characteristicvaluechanged',e=>parseState(e.target.value));te.addEventListener('characteristicvaluechanged',e=>parseTel(e.target.value));
+    parseState(await st.readValue());await st.startNotifications();await te.startNotifications();
+    mode='ble';B.manual=false;S.locate=0;
+    for(const a of AUTOS)await send([0x10,a.id,AON[a.id]?1:0]).catch(()=>{});
+    setConn('Conectado a '+(B.dev.name||'módulo'),'on');log('Conectado al módulo');renderStatus();renderTiles();
+  }catch(err){setConn(mode==='ble'?'Conectado':'Sin conexión','');if(err.name!=='NotFoundError')toast('No se pudo conectar: '+err.message)}}
+function onDisc(){B.cmd=null;if(mode!=='ble')return;setConn('Reconectando…','demo');log('Conexión perdida');
+  if(!B.manual){let n=0;const tryc=async()=>{if(B.manual||n++>5){setConn('Sin conexión','');return}try{await connect()}catch(e){}if(!B.cmd)setTimeout(tryc,2500)};setTimeout(tryc,1200)}}
+async function send(bytes){if(!B.cmd)throw new Error('sin conexión');await B.cmd.writeValueWithResponse(new Uint8Array(bytes))}
+function setConn(t,c){$('#ctxt').textContent=t;$('#cdot').className='dot '+c;$('#cbtn').textContent=mode==='ble'&&B.cmd?'Conectado':'Conectar';
+  $('#carNote').textContent=mode==='ble'?'Estados en directo desde el coche. Las ventanillas se estiman por las órdenes enviadas.':'Modo demostración: toca una pieza o una fila para simular su sensor.';
+  $('#dataSub').textContent=mode==='ble'?'En directo por el OBD.':'Valores simulados hasta que conectes el módulo.';renderKV()}
+function renderKV(){const ago=B.last?Math.round((Date.now()-B.last)/1000):null;
+  const caps=Object.entries({lock:'cierre',windows:'ventanillas',hazard:'warning',horn:'claxon',lights:'luces',locate:'localizar'}).filter(([k])=>S.caps&CAP[k]).map(([,v])=>v).join(', ')||'ninguno';
+  $('#kv').innerHTML=[['Estado',mode==='ble'?(B.cmd?'Conectado':'Desconectado'):'Demostración'],['Dispositivo',B.dev?.name||'—'],['Último dato',ago==null?'—':ago<2?'ahora':`hace ${ago} s`],
+   ['Bus CAN',mode==='ble'?(S.awake?'Despierto':'Dormido'):'—'],['Lectura de puertas',mode==='ble'?(S.caps&CAP.body?'Configurada':'Sin configurar (ver README)'):'—'],['Relés instalados',caps]]
+   .map(([k,v])=>`<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}
+setInterval(renderKV,2000);
+$('#cbtn').addEventListener('click',()=>{if(!(mode==='ble'&&B.cmd))connect()});
+$('#discBtn').addEventListener('click',()=>{B.manual=true;if(B.dev?.gatt.connected)B.dev.gatt.disconnect();mode='demo';setConn('Demostración','demo');log('Desconectado')});
+$('#demoBtn').addEventListener('click',()=>{B.manual=true;if(B.dev?.gatt.connected)B.dev.gatt.disconnect();mode='demo';S.caps=0x3f;setConn('Demostración','demo');renderStatus();toast('Modo demostración')});
+
+/* ======= acciones ======= */
+async function act(a){
+  if(mode==='ble'){
+    if(a==='lock'&&openBody().length){toast(`No cierro: ${openBody().join(', ')} está abierto.`);return}
+    try{await send(a==='hazard'?[OP.hazard,S.hazard?0:1]:a==='lights'?[OP.lights,S.lights?0:1]:[OP[a],0]);
+      if(a==='locate'||a==='horn')S.locate=performance.now()+(a==='locate'?3500:600);
+      if(a==='windows'){DKEYS.forEach(k=>S.win[k]=0);renderStatus()}
+      log('Orden enviada: '+a);toast('Enviado')}catch(e){toast('No hay conexión con el módulo')}
+    return}
+  let m;
+  if(a==='lock'){const o=openBody();if(o.length)m=`No cierro: ${o.join(', ')} está abierto.`;else{S.locked=true;m='Coche cerrado.'}}
+  else if(a==='unlock'){S.locked=false;m='Coche abierto.'}
+  else if(a==='windows'){DKEYS.forEach(k=>S.win[k]=0);m='Ventanillas subidas.'}
+  else if(a==='hazard'){S.hazard=!S.hazard;m=S.hazard?'Warning encendido.':'Warning apagado.'}
+  else if(a==='lights'){S.lights=!S.lights;m=S.lights?'Luces encendidas.':'Luces apagadas.'}
+  else if(a==='horn'){S.locate=performance.now()+600;m='Claxon.'}
+  else if(a==='locate'){S.locate=performance.now()+3500;m='Localizando.'}
+  log(m+' (demo)');toast(m);renderStatus()}
+$('#acts').addEventListener('click',e=>{const b=e.target.closest('.act');if(b&&!b.disabled){if(navigator.vibrate)navigator.vibrate(10);act(b.dataset.a)}});
+function sensor(p){if(mode!=='demo'){toast('Conectado: el estado viene del coche');return}
+  const [t,k]=p.split(':');
+  if(t==='door'){S.doors[k]^=1;if(S.doors[k])S.locked=false}else if(t==='win')S.win[k]^=1;else if(t==='bonnet')S.bonnet^=1;
+  else if(t==='boot'){S.boot^=1;if(S.boot)S.locked=false}else if(t==='belt'){const c=['empty','off','on'];S.belts[k]=c[(c.indexOf(S.belts[k])+1)%3]}
+  renderStatus()}
+document.addEventListener('click',e=>{const r=e.target.closest('.row');if(r)sensor(r.dataset.t)});
+setInterval(()=>{if(mode!=='demo')return;T.rpm=0;T.speed=0;T.bat=12.6;renderTiles()},3000);
+
+/* ======= modelo 3D guardado en el móvil ======= */
+let modelSrc='';
+const idb=(mode,fn)=>new Promise((ok,ko)=>{const r=indexedDB.open('megane',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');
+  r.onsuccess=()=>{const tx=r.result.transaction('f',mode);const q=fn(tx.objectStore('f'));tx.oncomplete=()=>ok(q&&q.result);tx.onerror=()=>ko(tx.error)};r.onerror=()=>ko(r.error)});
+function renderModelState(){$('#mstat').textContent=modelSrc?`Modelo articulado (${modelSrc}).`:'Modelo básico dibujado por código.';$('#glbDel').disabled=!modelSrc}
+$('#glbIn').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
+  try{const buf=await f.arrayBuffer();await idb('readwrite',s=>s.put(buf,'model'));toast('Modelo guardado, recargando…');setTimeout(()=>location.reload(),600)}
+  catch(err){toast('No se pudo guardar: '+err.message)}});
+$('#glbDel').addEventListener('click',async()=>{try{await idb('readwrite',s=>s.delete('model'))}catch(e){}location.reload()});
+renderModelState();
+
+/* ======= pestañas ======= */
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+b.dataset.t));scrollTo(0,0);if(b.dataset.t==='car')dispatchEvent(new Event('resize'))});
+
+renderStatus();renderTiles();renderTrips();renderAutos();renderLog();renderKV();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+/* ======= gemelo 3D ======= */
+function init3d(){
+  const box=$('#twin');if(!window.THREE){$('#twinmsg').textContent='No se pudo cargar el motor 3D.';return}
+  $('#twinmsg').remove();
+  const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.localClippingEnabled=true;box.prepend(R.domElement);
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(36,1,.1,100);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x3b4048,.95));const dl=new THREE.DirectionalLight(0xffffff,.85);dl.position.set(4,7,3);scene.add(dl);
+  const fl=new THREE.DirectionalLight(0xffffff,.35);fl.position.set(-5,3,-4);scene.add(fl);
+  if(THREE.RoomEnvironment){const pm=new THREE.PMREMGenerator(R);scene.environment=pm.fromScene(new THREE.RoomEnvironment(),.04).texture;pm.dispose();scene.traverse(o=>{if(o.isLight)o.intensity*=.5})}
+  const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.5},o));
+  const paint=M(store.get('paint','#7d8288'),{metalness:.45,roughness:.35}),pF=paint.clone(),pR=paint.clone();
+  pF.clippingPlanes=[new THREE.Plane(new THREE.Vector3(1,0,0),-1.0)];pR.clippingPlanes=[new THREE.Plane(new THREE.Vector3(-1,0,0),-1.0)];pF.side=pR.side=THREE.DoubleSide;
+  const PAINTS=[paint,pF,pR],trim=M(0x16181c,{roughness:.6}),inside=M(0x3a3f47,{roughness:.8});
+  const glass=M(0x1f2d3a,{metalness:.2,roughness:.08,transparent:true,opacity:.5,side:THREE.DoubleSide});
+  const head=M(0xdfe5ec,{roughness:.2}),tail=M(0x6e0d12,{roughness:.3}),ind=M(0x7a5200,{roughness:.3});
+  const car=new THREE.Group();scene.add(car);
+  const add=(geo,mat,part,x=0,y=0,z=0,par=car)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);if(part)m.userData.part=part;par.add(m);return m};
+  const Bx=(a,b,c)=>new THREE.BoxGeometry(a,b,c),V2=p=>new THREE.Vector2(p[0],p[1]);
+  // --- Mégane II sedán: silueta sacada de la foto lateral, escalada a 4,5 m de largo ---
+  const BB=(a,b,c)=>new THREE.BoxGeometry(a,b,c),VV=p=>new THREE.Vector2(p[0],p[1]),TILT=.2;
+  const chrome=M(0xd6dadf,{metalness:.75,roughness:.22}),white=M(0xf1f2f3,{roughness:.4});
+  const sh=new THREE.Shape();sh.moveTo(-2.12,.24);sh.lineTo(-1.76,.24);sh.absarc(-1.375,.315,.38,Math.PI,0,true);
+  sh.lineTo(1.13,.24);sh.absarc(1.51,.315,.38,Math.PI,0,true);
+  [[2.19,.24],[2.25,.42],[2.24,.62],[2.18,.76],[2.0,.80],[1.06,.96],[1.0,.955],[-1.0,.99],[-1.64,1.02],[-2.02,.98],[-2.08,.84],[-2.22,.62],[-2.19,.33],[-2.12,.24]].forEach(p=>sh.lineTo(p[0],p[1]));
+  const bg=new THREE.ExtrudeGeometry(sh,{depth:1.7,bevelEnabled:true,bevelThickness:.045,bevelSize:.04,bevelSegments:3,curveSegments:24});bg.translate(0,0,-.85);
+  // redondeo en planta: morro y zaga más estrechos, hombros y bajos recogidos
+  const shape=(x,y)=>{let f=1;if(x>1.55)f-=.12*((x-1.55)/.7)**2;if(x<-1.7)f-=.08*((-1.7-x)/.52)**2;
+    if(y>.75)f-=.06*((y-.75)/.35)**2;if(y<.35)f-=.04*((.35-y)/.11)**2;return f};
+  {const P=bg.attributes.position;for(let i=0;i<P.count;i++)P.setZ(i,P.getZ(i)*shape(P.getX(i),P.getY(i)))}
+  add(bg,pF,'body');add(bg,pR,'body');add(BB(2.0,.18,1.76),paint,'body',0,.33,0);
+  add(BB(.3,.4,1.6),inside,'',.86,.75,0);add(BB(.42,.012,1.2),trim,'',-1.83,1.0,0);add(BB(.55,.2,1.1),trim,'',1.55,.72,0);
+  // techo, parabrisas, luneta y montantes (con caída hacia dentro de los laterales)
+  const seg=(x1,y1,x2,y2,w,t,mat,z,part)=>{const m=add(BB(Math.hypot(x2-x1,y2-y1),t,w),mat,part,(x1+x2)/2,(y1+y2)/2,z);m.rotation.z=Math.atan2(y2-y1,x2-x1);return m};
+  const rf=new THREE.ExtrudeGeometry(new THREE.Shape([[.33,1.395],[0,1.45],[-.5,1.46],[-.96,1.42],[-.96,1.39],[-.5,1.43],[0,1.42],[.33,1.37]].map(VV)),{depth:1.56,bevelEnabled:false});
+  rf.translate(0,0,-.78);{const P=rf.attributes.position;for(let i=0;i<P.count;i++){const z=P.getZ(i);P.setY(i,P.getY(i)+.025*(1-(z/.78)**2))}rf.computeVertexNormals()}
+  add(rf,paint,'body');
+  seg(1.05,1.0,.3,1.42,1.42,.015,glass,0,'body');seg(-.95,1.42,-1.62,1.09,1.36,.015,glass,0,'body');
+  const paintDS=paint.clone();paintDS.side=THREE.DoubleSide;PAINTS.push(paintDS);
+  for(const s of[-1,1]){
+    seg(1.05,1.0,.3,1.42,.07,.05,paint,s*.72,'body');seg(-.95,1.43,-1.62,1.09,.06,.04,paint,s*.69,'body');
+    const bp=add(BB(.07,.45,.04),trim,'body',-.21,1.18,s*.815);bp.rotation.x=-s*TILT;
+    const cg=new THREE.Group();cg.position.set(0,.99,s*.865);cg.rotation.x=-s*TILT;car.add(cg);
+    add(new THREE.ShapeGeometry(new THREE.Shape([[-1.0,.99],[-1.62,1.1],[-.95,1.43],[-.85,1.43],[-1.0,1.3]].map(p=>VV([p[0],p[1]-.99])))),paintDS,'body',0,0,0,cg)}
+  add(new THREE.TorusGeometry(.075,.006,6,24),trim,'body',-1.42,.86,-.9);   // tapa del depósito (lado izquierdo)
+  // puertas: panel, moldura, maneta, retrovisor y ventanilla inclinada que baja
+  const DOORS={};
+  function door(k,side,x0,x1,by,poly){const g=new THREE.Group();g.position.set(x0,0,side*.895);car.add(g);const len=x0-x1,p='door:'+k;
+    add(BB(len,by-.26,.035),paint,p,-len/2,(by+.26)/2,0,g);
+    add(BB(len-.1,.045,.012),trim,p,-len/2,.53,side*.022,g);
+    add(BB(.15,.035,.03),chrome,p,-len+.24,.82,side*.025,g);
+    const wg=new THREE.Group();wg.position.set(0,by,-side*.03);wg.rotation.x=-side*TILT;g.add(wg);
+    const gl=add(new THREE.ShapeGeometry(new THREE.Shape(poly.map(q=>VV([q[0]-x0,q[1]-by])))),glass,'win:'+k,0,0,0,wg);
+    DOORS[k]={g,gl,side,d:0,w:S.win[k]};return g}
+  const FW=[[-.17,.955],[.88,.955],[.27,1.38],[-.17,1.40]],RW=[[-1.0,.99],[-.24,.962],[-.24,1.40],[-.85,1.40],[-1.0,1.30]];
+  for(const [k,s] of[['fl',-1],['fr',1]]){const g=door(k,s,1.0,-.19,.955,FW);add(BB(.15,.11,.2),paint,'door:'+k,-.2,1.0,s*.11,g);add(BB(.1,.04,.06),trim,'door:'+k,-.18,.95,s*.03,g)}
+  door('rl',-1,-.22,-1.0,.985,RW);door('rr',1,-.22,-1.0,.985,RW);
+  // capó (bisagra junto al parabrisas)
+  const hood=new THREE.Group();hood.position.set(1.03,1.0,0);car.add(hood);const ha=Math.atan2(-.165,.97);
+  add(BB(.99,.035,1.5),paint,'bonnet',.495*Math.cos(ha),.495*Math.sin(ha),0,hood).rotation.z=ha;
+  // tapa del maletero (bisagra al pie de la luneta)
+  const gate=new THREE.Group();gate.position.set(-1.62,1.09,0);car.add(gate);
+  const lg=new THREE.ExtrudeGeometry(new THREE.Shape([[0,0],[-.43,-.05],[-.47,-.09],[-.5,-.24],[-.46,-.24],[-.43,-.1],[-.4,-.09],[0,-.05]].map(VV)),{depth:1.3,bevelEnabled:true,bevelThickness:.02,bevelSize:.015,bevelSegments:2});
+  lg.translate(0,0,-.65);add(lg,paint,'boot',0,0,0,gate);add(BB(.012,.03,1.2),trim,'boot',-.49,-.13,0,gate);
+  // ruedas con llanta de radios
+  const tyre=M(0x18191b,{roughness:.9}),rimd=M(0x5d6268,{metalness:.6,roughness:.4}),rim=M(0xc3c8ce,{metalness:.8,roughness:.25});
+  for(const x of[1.51,-1.375])for(const s of[-1,1]){
+    add(new THREE.CylinderGeometry(.315,.315,.2,32),tyre,'',x,.315,s*.8).rotation.x=Math.PI/2;
+    add(new THREE.CylinderGeometry(.21,.21,.205,24),rimd,'',x,.315,s*.8).rotation.x=Math.PI/2;
+    add(new THREE.CylinderGeometry(.045,.045,.21,12),rim,'',x,.315,s*.8).rotation.x=Math.PI/2;
+    for(let i=0;i<10;i++){const a=i/10*Math.PI*2;add(BB(.022,.17,.012),rim,'',x+Math.cos(a)*.11,.315+Math.sin(a)*.11,s*.904).rotation.z=a-Math.PI/2}}
+  // frontal: faros alargados que entran en la aleta, rejillas, antinieblas, matrícula
+  for(const s of[-1,1]){
+    add(BB(.24,.14,.48),head,'',2.17,.715,s*.6).rotation.z=-.42;
+    add(BB(.05,.04,.1),ind,'',2.21,.69,s*.83);
+    
+    add(new THREE.CylinderGeometry(.05,.05,.02,16),chrome,'',2.285,.39,s*.58).rotation.z=Math.PI/2;
+    // pilotos traseros que envuelven la esquina
+    add(BB(.3,.2,.36),tail,'',-2.08,.89,s*.71).rotation.z=.15;
+    add(BB(.05,.06,.12),ind,'',-2.235,.84,s*.8);
+  }
+  add(BB(.05,.085,.62),trim,'',2.245,.7,0);add(BB(.04,.13,1.15),trim,'',2.272,.33,0);add(BB(.02,.015,1.1),chrome,'',2.29,.43,0);
+  add(BB(.012,.11,.52),white,'',2.292,.55,0);add(BB(.012,.11,.52),white,'',-2.255,.47,0);
+  // asientos, cinturones y ocupantes
+  const SEATS={},skin=M(0xc9ccd1,{roughness:.7}),belt=M(0x2fbf71,{emissive:0x0d5a2f,roughness:.5});
+  function seat(k,cx,z,w){const cm=inside.clone(),p='belt:'+k;add(BB(.48,.12,w),cm,p,cx,.52,z);add(BB(.12,.6,w),cm,p,cx-.27,.86,z).rotation.z=.12;
+    const bl=add(BB(.02,.62,.07),belt,p,cx-.18,.84,z);bl.rotation.x=.6;const hd=add(new THREE.SphereGeometry(.1,16,12),skin,p,cx-.22,1.25,z);SEATS[k]={cm,bl,hd}}
+  seat('d',.15,-.38,.46);seat('p',.15,.38,.46);seat('rl',-.72,-.46,.42);seat('rc',-.72,0,.4);seat('rr',-.72,.46,.42);
+  add(new THREE.TorusGeometry(.17,.022,8,28),trim,'',.6,.97,-.38).rotation.y=Math.PI/2;
+  const cv=document.createElement('canvas');cv.width=cv.height=128;const cx=cv.getContext('2d'),gr=cx.createRadialGradient(64,64,4,64,64,64);
+  gr.addColorStop(0,'rgba(0,0,0,.55)');gr.addColorStop(1,'rgba(0,0,0,0)');cx.fillStyle=gr;cx.fillRect(0,0,128,128);
+  const sm=new THREE.Mesh(new THREE.PlaneGeometry(5.6,2.9),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false}));sm.rotation.x=-Math.PI/2;sm.position.y=.005;scene.add(sm);
+  const COLS=[['#7d8288','Gris'],['#a9afb6','Plata'],['#1c1e22','Negro'],['#24508f','Azul'],['#8c1d23','Rojo'],['#e8e9eb','Blanco']];
+  const pc=store.get('paint','#7d8288');$('#swatches').innerHTML=COLS.map(([c,n])=>`<button class="sw" style="background:${c}" aria-label="${n}" aria-pressed="${c===pc}" data-c="${c}"></button>`).join('');
+  $('#swatches').addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b)return;PAINTS.forEach(m=>m.color.set(b.dataset.c));store.set('paint',b.dataset.c);document.querySelectorAll('.sw').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+  $('#xray').addEventListener('click',e=>{S.xray=!S.xray;e.currentTarget.setAttribute('aria-pressed',S.xray);PAINTS.forEach(m=>{m.transparent=S.xray;m.opacity=S.xray?.13:1;m.depthWrite=!S.xray;m.needsUpdate=true})});
+  const V={th:-.62,ph:1.13,r:9.8},tgt=new THREE.Vector3(0,.78,0);window.__V=V;
+  $('#vreset').onclick=()=>{V.th=-.62;V.ph=1.13;V.r=9.8};
+  const el=R.domElement;let down=null,moved=0;
+  el.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,t:e.pointerType};moved=0});
+  addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;moved+=Math.abs(dx)+Math.abs(dy);V.th+=dx*.009;
+    if(down.t==='mouse')V.ph=Math.min(1.5,Math.max(.35,V.ph-dy*.006));down.x=e.clientX;down.y=e.clientY});
+  addEventListener('pointerup',e=>{if(!down)return;const c=moved<8&&e.target===el;down=null;if(c)pick(e)});
+  el.addEventListener('pointercancel',()=>down=null);
+  el.addEventListener('wheel',e=>{e.preventDefault();V.r=Math.min(13,Math.max(5,V.r+e.deltaY*.004))},{passive:false});
+  const ray=new THREE.Raycaster();
+  function pick(e){const rc=el.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-rc.left)/rc.width*2-1,y:-(e.clientY-rc.top)/rc.height*2+1},cam);
+    const vis=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
+    for(const h of ray.intersectObjects(car.children,true)){const p=h.object.userData.part;if(!p||!vis(h.object))continue;if(S.xray&&/^(door|bonnet|boot|body)/.test(p))continue;if(p==='body')return;sensor(p);return}}
+  const ro=new ResizeObserver(()=>{const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe(box);
+  const C={h:0,g:0},lerp=(a,b)=>a+(b-a)*.14;
+  // ---- modelo .glb articulado (opcional): sustituye al dibujado por código ----
+  const TW={hood:v=>hood.rotation.z=v*.95,gate:v=>gate.rotation.z=-v*1.25,head:[head],tail:[tail],ind:[ind],wheels:[],spin:0,lt:0};
+  const tagAll=(o,p)=>o.traverse(c=>{if(c.isMesh)c.userData.part=p});
+  function styleMat(m){const n=(m.name||'').toLowerCase();m.vertexColors=false;m.envMapIntensity=.55;
+    if(/glass/.test(n)){m.color.setHex(0x1b2631);m.transparent=true;m.opacity=.45;m.metalness=.2;m.roughness=.05;m.depthWrite=false;m.side=THREE.DoubleSide}
+    else if(n==='meganelauras-effect'||!n){m.color.set(store.get('paint','#7d8288'));m.metalness=.3;m.roughness=.32;PAINTS.push(m)}
+    else if(/headlight|highbeam|foglight/.test(n)){m.color.setHex(0xdfe6ee);m.metalness=.3;m.roughness=.1;TW.head.push(m)}
+    else if(/taillight|chmsl/.test(n)){m.color.setHex(0x8a0f16);m.roughness=.2;TW.tail.push(m)}
+    else if(/signal/.test(n)){m.color.setHex(0xc77700);m.roughness=.2;TW.ind.push(m)}
+    else if(/reverselight|lights/.test(n)){m.color.setHex(0xd5dae0);m.roughness=.15}
+    else if(/mirror/.test(n)){m.color.setHex(0x9aa3ad);m.metalness=1;m.roughness=.05}
+    else if(/alumin|chrome|srebro/.test(n)){m.color.setHex(0xc5c9ce);m.metalness=.85;m.roughness=.25}
+    else if(/interior|klima|gauges|papermat/.test(n)){m.color.setHex(0x2a2d32);m.metalness=0;m.roughness=.85}
+    else if(/engine|oilcooler/.test(n)){m.color.setHex(0x3a3d42);m.roughness=.6}
+    else {m.color.setHex(0x141518);m.metalness=0;m.roughness=.85}
+    m.needsUpdate=true}
+  async function useGLB(buf,src){
+    const msg=document.createElement('div');msg.id='twinmsg';msg.textContent='Cargando modelo 3D…';box.appendChild(msg);
+    try{
+      const gltf=await new Promise((ok,ko)=>new THREE.GLTFLoader().parse(buf,'',ok,ko));
+      const root=gltf.scene,N={};root.traverse(o=>{if(o.name&&!N[o.name])N[o.name]=o});
+      const need=['body','door_FL','door_FR','door_RL','door_RR','hood','trunk'];const miss=need.filter(k=>!N[k]);
+      if(miss.length)throw new Error('faltan piezas: '+miss.join(', '));
+      const bb=new THREE.Box3().setFromObject(root);
+      const wrap=new THREE.Group();wrap.rotation.y=Math.PI/2;wrap.position.set(-(bb.min.z+bb.max.z)/2,-bb.min.y,0);wrap.add(root);
+      const seen=new Set();root.traverse(o=>{if(o.isMesh&&!seen.has(o.material)){seen.add(o.material);styleMat(o.material)}});
+      car.children.forEach(c=>c.visible=false);car.add(wrap);
+      tagAll(root,'body');
+      for(const [k,nm] of Object.entries({fl:'door_FL',fr:'door_FR',rl:'door_RL',rr:'door_RR'})){const nd=N[nm];tagAll(nd,'door:'+k);
+        let gl=null;nd.traverse(o=>{if(o.isMesh&&/glass/i.test(o.material.name))gl=o});if(gl)gl.userData.part='win:'+k;
+        Object.assign(DOORS[k],{g:nd,gl:gl||new THREE.Object3D()})}
+      tagAll(N.hood,'bonnet');tagAll(N.trunk,'boot');
+      TW.hood=v=>N.hood.rotation.x=-v*.9;TW.gate=v=>N.trunk.rotation.x=v*1.1;
+      for(const nm of['wheel_FL','wheel_FR','wheel_RL','wheel_RR'])if(N[nm])TW.wheels.push({n:N[nm],q0:N[nm].quaternion.clone(),s:nm.endsWith('R')?-1:1});
+      for(const k in SEATS){const s=SEATS[k];s.hm=s.hd.material.clone();s.hd.material=s.hm}
+      modelSrc=src;renderModelState();log('Modelo 3D cargado ('+src+')');
+    }catch(err){toast('No se pudo usar el modelo: '+err.message);modelSrc='';renderModelState()}
+    msg.remove()}
+  const qx=new THREE.Quaternion(),AX=new THREE.Vector3(1,0,0);
+  (async()=>{let buf=null,src='';try{buf=await idb('readonly',s=>s.get('model'));if(buf)src='guardado en el móvil'}catch(e){}
+    if(!buf){try{const r=await fetch('megane.glb');if(r.ok){buf=await r.arrayBuffer();src='megane.glb'}}catch(e){}}
+    if(buf)useGLB(buf,src)})();
+  function frame(t){
+    if(box.offsetParent!==null){
+      for(const k in DOORS){const d=DOORS[k];d.d=lerp(d.d,S.doors[k]);d.w=lerp(d.w,S.win[k]);d.g.rotation.y=d.side*d.d*1.05;d.gl.position.y=-d.w*.46}
+      C.h=lerp(C.h,S.bonnet);TW.hood(C.h);C.g=lerp(C.g,S.boot);TW.gate(C.g);
+      const loc=t<S.locate,blink=(S.hazard||loc)&&(t%800)<400;
+      TW.ind.forEach(m=>m.emissive.setHex(blink?0xffa000:0));TW.head.forEach(m=>m.emissive.setHex(S.lights||(loc&&blink)?0xfff1cf:0));TW.tail.forEach(m=>m.emissive.setHex(S.lights||S.engine?0xd01818:0));
+      if(TW.wheels.length){TW.spin+=T.speed/3.6/.315*Math.min(.1,(t-(TW.lt||t))/1000);TW.wheels.forEach(w=>w.n.quaternion.copy(w.q0).multiply(qx.setFromAxisAngle(AX,w.s*TW.spin)))}TW.lt=t;
+      const pulse=.5+.5*Math.sin(t/220);
+      for(const k in SEATS){const s=SEATS[k],b=S.belts[k];s.hd.visible=b!=='empty';s.bl.visible=b==='on';s.cm.emissive.setRGB(b==='off'?.55*pulse:0,0,0);if(s.hm)s.hm.emissive.setRGB(b==='off'?.8*pulse:0,0,0)}
+      car.position.y=S.engine?Math.sin(t/90)*.004:0;
+      cam.position.set(tgt.x+V.r*Math.sin(V.ph)*Math.cos(V.th),tgt.y+V.r*Math.cos(V.ph),tgt.z+V.r*Math.sin(V.ph)*Math.sin(V.th));cam.lookAt(tgt);R.render(scene,cam)}
+    requestAnimationFrame(frame)}
+  requestAnimationFrame(frame)}
+try{init3d()}catch(err){const m=$('#twinmsg');if(m)m.textContent='El gemelo 3D no pudo iniciarse.';console.error(err)}
+}
+</script>
+</body>
+</html>
